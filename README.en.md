@@ -202,6 +202,7 @@ npm run test:e2e
 ### Unreleased (sidebar entry moved to the global panel list, 2026-12-31)
 - **DSH 0.4+ no longer squeezes the update entry into the sidebar footer**: register a "Plugin updates" entry in `sidebar.panellist` and show the pending count through `sidebar.panellist.trailing`; clicking opens the full update manager in the `main` panel. The entry is owned by the host's global panel list, so it can be unpinned into More or collapse with the sidebar instead of competing for the footer row.
 - **Backward compatible with older hosts**: the new panel is enabled only when the host declares `sidebar.panellist` (the footer entry is skipped then); hosts without that slot keep the original `sidebar.footer.action` button and popup.
+- **Restores reminder state on DSH 0.4**: DSH 0.4's RPC envelope requires a `payload` field; `reminder.state` and `check.last` used to pass `undefined`, which `JSON.stringify` drops, so the reminder settings card and pending count badge never rendered. Calls without a payload now send `{}`, with a source guard against passing `undefined`.
 - **Tests**: the render harness now covers both the global panel (`main` + icon + `sidebar.panellist.trailing` count) and the legacy footer fallback; existing reminder-panel source guards keep passing.
 
 ### v0.7.3 (2026-10-30)

@@ -1015,7 +1015,7 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         let alive = true;
-        rpcCall('reminder.state', undefined)
+        rpcCall('reminder.state', {})
           .then((value) => { if (alive) setState(value); })
           .catch(() => { /* the block stays hidden when the host is unreachable */ });
         return () => { alive = false; };
@@ -1135,7 +1135,7 @@ window.__ModuleLoader__.load({
 
       const reload = async () => {
         try {
-          const next = await rpcCall('reminder.state', undefined);
+          const next = await rpcCall('reminder.state', {});
           if (mountedRef.current) setState(next);
         } catch { /* the next poll retries */ }
       };
@@ -1144,7 +1144,7 @@ window.__ModuleLoader__.load({
         let alive = true;
         const tick = async () => {
           try {
-            const value = await rpcCall('reminder.state', undefined);
+            const value = await rpcCall('reminder.state', {});
             if (alive) setState(value);
           } catch { /* the next poll retries */ }
         };
@@ -1358,7 +1358,7 @@ window.__ModuleLoader__.load({
         let alive = true;
         const tick = async () => {
           try {
-            const value = await rpcCall('reminder.state', undefined);
+            const value = await rpcCall('reminder.state', {});
             if (alive) setState(value);
           } catch { /* the next poll retries */ }
         };
@@ -1401,7 +1401,7 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         let alive = true;
-        rpcCall('check.last', undefined)
+        rpcCall('check.last', {})
           .then((value) => { if (alive && value) setData(value); })
           .catch(() => {
             // Cache load failed: fall back to a live check instead of stranding

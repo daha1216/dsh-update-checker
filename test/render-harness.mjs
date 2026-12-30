@@ -3,6 +3,12 @@
 import { readFileSync } from 'node:fs';
 
 const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+// DSH 0.4 validates the RPC envelope with a required `payload` key;
+// JSON.stringify drops `undefined`, so every call must send a JSON value.
+const undefinedPayloadCalls = [...src.matchAll(/rpcCall\(\s*['"][^'"]+['"]\s*,\s*undefined\s*\)/g)].map((m) => m[0]);
+if (undefinedPayloadCalls.length > 0) {
+  throw new Error('rpcCall must not pass undefined payload: ' + undefinedPayloadCalls.join('; '));
+}
 
 // Minimal React stub. `useState` reads from a seed queue so a component can be
 // rendered once in a chosen state (the effects never run, so nothing would

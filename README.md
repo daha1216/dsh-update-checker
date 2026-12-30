@@ -208,6 +208,7 @@ npm run test:e2e
 ### 未发布（侧栏入口迁至全局面板列表，2026-12-31）
 - **DSH 0.4+ 的更新入口不再被挤在侧栏底部**：在 `sidebar.panellist` 注册「插件更新」面板入口，并通过 `sidebar.panellist.trailing` 显示待更新数量角标；点击后由 `main` 面板打开完整的更新管理页。入口交给宿主的全局面板列表管理，可取消固定/收进「更多」或随侧栏折叠，不再依赖底部单行空间。
 - **旧版宿主保持兼容**：仅在宿主声明 `sidebar.panellist` 时启用新面板并跳过底部入口；没有该插槽的旧宿主继续使用原来的 `sidebar.footer.action` 提醒按钮与弹层。
+- **修复 DSH 0.4 上提醒状态读取**：DSH 0.4 的 RPC 信封要求 `payload` 字段；此前 `reminder.state` 与 `check.last` 传入 `undefined` 会被 `JSON.stringify` 省略，导致「后台提醒」设置卡与待更新数量角标不显示。无负载调用统一改传 `{}`，并加源码守卫禁止传 `undefined`。
 - **测试**：渲染测试同时覆盖全局面板（`main` + 图标 + `sidebar.panellist.trailing` 数量角标）与旧版 footer 回退；原有提醒面板源码守卫保持通过。
 
 ### v0.7.3（2026-10-30）
