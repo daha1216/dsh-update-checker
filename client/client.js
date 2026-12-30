@@ -27,6 +27,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'dsh-update-checker';
     const CHANNEL = '/dsh-update-checker';
+    const PANEL_ID = 'dsh-update-checker';
     const STALE_MS = 24 * 60 * 60 * 1000;
 
     const dict = {
@@ -1014,7 +1015,7 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         let alive = true;
-        rpcCall('reminder.state', undefined)
+        rpcCall('reminder.state', {})
           .then((value) => { if (alive) setState(value); })
           .catch(() => { /* the block stays hidden when the host is unreachable */ });
         return () => { alive = false; };
@@ -1134,7 +1135,7 @@ window.__ModuleLoader__.load({
 
       const reload = async () => {
         try {
-          const next = await rpcCall('reminder.state', undefined);
+          const next = await rpcCall('reminder.state', {});
           if (mountedRef.current) setState(next);
         } catch { /* the next poll retries */ }
       };
@@ -1143,7 +1144,7 @@ window.__ModuleLoader__.load({
         let alive = true;
         const tick = async () => {
           try {
-            const value = await rpcCall('reminder.state', undefined);
+            const value = await rpcCall('reminder.state', {});
             if (alive) setState(value);
           } catch { /* the next poll retries */ }
         };
@@ -1342,6 +1343,42 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /** Sidebar panel icon for hosts with the global panel list (DSH 0.4+). */
+    function ReminderPanelIcon({ size }) {
+      return h(IconArrowUp, { size: size ?? 16 });
+    }
+
+    /**
+     * Pending update count at the trailing edge of the panel row. Rendered
+     * inside the host's row button, so it must stay non-interactive.
+     */
+    function ReminderPanelCount({ rpcCall, t }) {
+      const [state, setState] = useState(null);
+      useEffect(() => {
+        let alive = true;
+        const tick = async () => {
+          try {
+            const value = await rpcCall('reminder.state', {});
+            if (alive) setState(value);
+          } catch { /* the next poll retries */ }
+        };
+        void tick();
+        const timer = setInterval(() => { void tick(); }, 60_000);
+        return () => { alive = false; clearInterval(timer); };
+      }, []);
+      const pending = state?.pending ?? [];
+      if (!state?.visible || pending.length === 0) return null;
+      return h('span', {
+        className: 'dsh-uc-panel-count',
+        title: t('reminderTitle').replace('%d', String(pending.length)),
+      }, String(pending.length));
+    }
+
+    /** Main panel behind the sidebar entry: the update manager as a full page. */
+    function MainPanel(props) {
+      return h('div', { className: 'dsh-uc-main' }, h(Page, props));
+    }
+
     function Page(props) {
       const { rpcCall, t, askAi, sendAi, close } = props;
       const [running, setRunning] = useState(false);
@@ -1364,7 +1401,7 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         let alive = true;
-        rpcCall('check.last', undefined)
+        rpcCall('check.last', {})
           .then((value) => { if (alive && value) setData(value); })
           .catch(() => {
             // Cache load failed: fall back to a live check instead of stranding
@@ -1658,6 +1695,40 @@ window.__ModuleLoader__.load({
 }
 .dsh-uc-page * {
   box-sizing: border-box;
+}
+
+/* Global panel page (DSH 0.4+ sidebar panel list) */
+.dsh-uc-main {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 28px 0;
+}
+.dsh-uc-main .dsh-uc-page {
+  padding-bottom: 48px;
+}
+@media (max-width: 720px) {
+  .dsh-uc-main { padding: 16px 16px 0; }
+}
+
+/* Pending count rendered inside the sidebar panel row button */
+.dsh-uc-panel-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--dsw-alias-link, #4176e6);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Page Header */
@@ -2670,6 +2741,14 @@ window.__ModuleLoader__.load({
         // and fills that one instead. Neither presses send.
         const askAi = (text) => fillComposerDraft(ctx, text);
         const sendAi = (text) => draftInNewSession(ctx, text);
+        // Leaving a global panel returns to the current conversation, mirroring
+        // what closing the settings dialog does after handing work to the AI.
+        const leavePanel = () => {
+          try {
+            const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined;
+            if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(null);
+          } catch { /* older host without panel navigation */ }
+        };
 
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
@@ -2679,15 +2758,63 @@ window.__ModuleLoader__.load({
           inject: () => ({ rpcCall, t, askAi, sendAi }),
         }, Page));
 
-        // One row above the settings group in the sidebar footer — the closest
-        // spot a plugin can reach to the host's own update indicator, since the
-        // settings trigger row itself exposes no slot.
-        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-          name: 'sidebar.footer.action',
-          id: 'update-reminder',
-          locale: NS,
-          inject: () => ({ rpcCall, t, askAi, sendAi }),
-        }, UpdateReminder));
+        // DSH 0.4+ moved global launchers (Plugins, Schedules, bots, ...) into
+        // a customizable panel list whose overflow lives under More. Put the
+        // reminder there when the host declares that slot; newer hosts get the
+        // full update manager as a main panel. Older hosts keep the footer entry.
+        let hasPanelList = false;
+        let stopFooterEntry = null;
+        ctx.slots.inject('sidebar.panellist', () => {
+          hasPanelList = true;
+          try { stopFooterEntry?.(); } catch { /* already removed */ }
+          stopFooterEntry = null;
+          const main = ctx.slots.register({
+            name: 'main',
+            key: PANEL_ID,
+            locale: NS,
+            inject: () => ({ rpcCall, t, askAi, sendAi, close: leavePanel }),
+          }, MainPanel);
+          const icon = ctx.slots.register({
+            name: 'sidebar.panellist',
+            id: PANEL_ID,
+            order: 30,
+            locale: NS,
+            label: () => t('reminderEntry'),
+          }, ReminderPanelIcon);
+          const count = ctx.slots.register({
+            name: 'sidebar.panellist.trailing',
+            id: PANEL_ID,
+            locale: NS,
+            inject: () => ({ rpcCall, t }),
+          }, ReminderPanelCount);
+          return () => {
+            if (typeof count === 'function') count();
+            if (typeof icon === 'function') icon();
+            if (typeof main === 'function') main();
+          };
+        });
+        ctx.slots.inject('sidebar.footer.action', () => {
+          if (hasPanelList) return undefined;
+          // Legacy entry beside Settings at the sidebar foot, for hosts that
+          // do not declare the global panel list (DSH 0.3 and earlier).
+          let disposed = false;
+          const off = ctx.slots.register({
+            name: 'sidebar.footer.action',
+            id: 'update-reminder',
+            locale: NS,
+            inject: () => ({ rpcCall, t, askAi, sendAi }),
+          }, UpdateReminder);
+          const stop = () => {
+            if (disposed) return;
+            disposed = true;
+            if (typeof off === 'function') off();
+          };
+          if (typeof off === 'function') stopFooterEntry = stop;
+          return () => {
+            if (stopFooterEntry === stop) stopFooterEntry = null;
+            stop();
+          };
+        });
       },
       _internals: { parseMarkdownBody, parseInline, fillComposerDraft, draftInNewSession, buildBatchPrompt, isActionable, safeHref },
     };
