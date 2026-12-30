@@ -45,6 +45,7 @@
 - **全源格式兼容**：
   - **npm 版本依赖**（`^1.2.3`、`~0.1.6`、精确版本）：优先查询 npm 官方镜像源，并支持 npmmirror 智能回退。
   - **GitHub 远程引用**（`github:owner/repo#tag`）：精准比对 GitHub Releases 最新稳定版本；未写 `#ref` 时用已装版本与最新 tag 比较，落后即判「有更新」，版本号无法排序时才判「跟踪分支」（v0.4.1 起）。
+  - **GitHub Release 直链**（`https://github.com/owner/repo/releases/download/<tag>/<file>.tgz`）：直接从安装 spec 识别仓库，按已装版本比对最新稳定 Release 并展示变更日志；非 GitHub 的 tarball 则回退读取已装包清单声明的 `repository` 仓库。
   - **本地开发安装**（`file:` / `link:`）：若项目声明了 GitHub 仓库，自动比对本地与上游差异，清晰标明「本地领先」、「本地落后」或「与上游一致」。
 - **状态细分与统计筛选**：状态筛选提供 `全部`、`有更新`、`已是最新`、`需关注`；安装来源（npm / GitHub / 本地）是另一个独立下拉筛选，因为本地检出同样可能落后上游。列表支持一键按状态或名称排序。
 - **紧凑列表**：每行合并名称、状态与版本，介绍默认一行，安装 spec 与发行说明展开查看——一屏能看到更多插件（v0.7.0 起）。
@@ -173,7 +174,7 @@ dsh-update-checker/
 
 ## 🧪 自动化测试
 
-项目遵循严格的测试驱动开发规范，内置 11 个独立测试套件、覆盖 **362 项断言**，涵盖纯函数、出站层、HTTP 桥、端到端集成与宿主生命周期验证：
+项目遵循严格的测试驱动开发规范，内置 11 个独立测试套件、覆盖 **381 项断言**，涵盖纯函数、出站层、HTTP 桥、端到端集成与宿主生命周期验证：
 
 ```bash
 # 首次运行先装开发依赖（lifecycle / reminder-scheduler 需要真实的 @deepseek-ai/cordis）
@@ -189,21 +190,26 @@ npm run test:e2e
 `@deepseek-ai/cordis` 在插件运行时是 peer 依赖（由宿主提供），这里作为 devDependency 只为让两个需要真实 Cordis 上下文的套件能在任意机器上跑起来。若想复用宿主自带的 cordis 而不是 npm 装的那份，设置 `DSH_CORDIS_PATH` 指向它的 `lib/index.js` 即可，会优先生效；两个套件在拿不到 cordis 时会打印明确的 SKIP 提示，而不是静默通过。
 
 测试矩阵包含：
-- `test/checker.test.mjs`：69 项断言，覆盖版本比较精度/范围、来源判定、精确 pin 与状态流转；
+- `test/checker.test.mjs`：73 项断言，覆盖版本比较精度/范围、来源判定、精确 pin 与状态流转；
 - `test/http.test.mjs`：28 项测试，覆盖 TTL 缓存、单飞合并、ETag 304、容量上限、错误体释放与熔断降级；
 - `test/host.test.mjs`：30 项测试，loopback 栅栏与 `node:http` → fetch 桥的真实 socket 行为（超大请求、断连、错误收敛）；
-- `test/integration.test.mjs`：33 项测试，脚本化网络模拟下的复杂检查流（含 `#semver:` 范围、404 不回源镜像、两个 registry 传输失败时改用 CDN 备用源）；
+- `test/integration.test.mjs`：37 项测试，脚本化网络模拟下的复杂检查流（含 `#semver:` 范围、GitHub Release 直链与仓库元数据回退、404 不回源镜像、两个 registry 传输失败时改用 CDN 备用源）；
 - `test/md.test.mjs`：23 项测试，深度校验 Markdown 语法解析保真度；
 - `test/render-harness.mjs`：客户端设置页与浮层气泡离线渲染冒烟测试；
 - `test/lifecycle.test.mjs`：真实 Cordis 4 环境下插件加载、卸载与资源释放测试；
 - `test/reminder.test.mjs`：77 项断言，后台提醒状态机、忽略语义、指纹防碰撞与原子读写校验；
 - `test/reminder-panel.test.mjs`：19 项源码守卫，锁定强制刷新、计时/看门狗与状态行文案；
-- `test/batch-update.test.mjs`：43 项断言，一键更新清单构造、可更新判定与「新建对话只填不发」的交接链；
+- `test/batch-update.test.mjs`：54 项断言，一键更新清单构造、可更新判定与「新建对话只填不发」的交接链；
 - `test/reminder-scheduler.test.mjs`：35 项断言，调度器防重排竞态、强制刷新下限与 RPC 降级回归测试。
 
 ---
 
 ## 📝 更新日志
+
+### 未发布（GitHub Release 直链安装的更新追踪，2026-12-31）
+- **直接从 GitHub Release 下载附件安装的插件不再一律显示「无法比较」**：`parseSpec()` 现在识别 `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>.tgz`（含 `www.`、query/fragment 与 `latest/download`），归为 GitHub 来源并复用现有的 GitHub Releases 版本比对与变更日志。比较基线取已装包 `package.json` 的 `version`，不盲信 URL 路径里的 tag。
+- **非 GitHub 的 tarball 也能回退到包清单声明的仓库**：`checkOne()` 对 `tarball` 来源读取已装包 `package.json` 的 `repository` 字段（指向 GitHub 仓库时）复用同一套 Release 检查，行仍标记为 `tarball`；无仓库元数据时继续如实返回 `unknown`。
+- **测试**：`checker.test.mjs` 69→73、`integration.test.mjs` 33→37，覆盖 Release 直链（含 query/www）、镜像 tarball + `repository` 回退、无元数据保持 `unknown`。
 
 ### v0.7.3（2026-10-30）
 - **「一键更新」在 0.2.1-rc.3 宿主上真的会新建对话了**：rc.3 的 `startSession` 原生支持草稿（`{ prompt }`，经 `conversation.input.requestDraftInitialization` 落到新会话的输入框）。插件此前是自己调 `startSession()`，再等「主会话绑定换成另一个 session」才填草稿——但宿主新建会话时可能**复用已有的空白会话**，绑定不会变，这个等待永远不成立，10 秒后提示词被丢进剪贴板，而面板早已关闭，看起来就是点了没反应。现在优先走宿主原生草稿接口，一次调用完成「新建 + 预填 + 不发送」，失败也由宿主自己的通知通道报出来。

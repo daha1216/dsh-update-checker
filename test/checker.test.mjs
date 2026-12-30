@@ -62,6 +62,12 @@ eq(parseSpec('git@github.com:o/r.git'), { kind: 'github', owner: 'o', repo: 'r',
 eq(parseSpec('git+ssh://git@gitlab.com/o/r.git'), { kind: 'git', spec: 'git+ssh://git@gitlab.com/o/r.git' }, 'non-github git stays git');
 // documented github: shorthand with semver range
 eq(parseSpec('github:o/r#semver:^1.2.0').ref, 'semver:^1.2.0', 'semver range ref kept');
+// GitHub Release asset URLs: the repository is carried by the URL; no ref is
+// taken from the tag path (installed manifest version is the baseline).
+eq(parseSpec('https://github.com/Gongkddz/dsh-tavily-search/releases/download/v1.3.1/dsh-tavily-search-1.3.1.tgz'), { kind: 'github', owner: 'Gongkddz', repo: 'dsh-tavily-search', ref: undefined }, 'github release tarball url');
+eq(parseSpec('https://github.com/T-Auto/dsh-ops/releases/download/v0.5.12/dsh-ops-0.5.12.tgz'), { kind: 'github', owner: 'T-Auto', repo: 'dsh-ops', ref: undefined }, 'github release tarball url 2');
+eq(parseSpec('https://www.github.com/o/r/releases/download/latest/r-1.0.0.tgz?download=1#frag'), { kind: 'github', owner: 'o', repo: 'r', ref: undefined }, 'www + latest + query + fragment');
+eq(parseSpec('https://example.com/dsh-tavily-search-1.3.1.tgz'), { kind: 'tarball', spec: 'https://example.com/dsh-tavily-search-1.3.1.tgz' }, 'non-github tarball url stays tarball');
 
 // declaredExactPin: only full versions are opaque pins; "1" / "1.2" are ranges
 eq(declaredExactPin('0.1.180'), '0.1.180', 'plain pin');

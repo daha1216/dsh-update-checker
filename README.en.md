@@ -45,6 +45,7 @@ As the DeepSeek Harness (DSH) plugin ecosystem expands, third-party extensions�
 - **Universal Source Support**:
   - **npm SemVer Specs** (`^1.2.3`, `~0.1.6`, exact versions): Queries the official npm registry with seamless npmmirror fallback.
   - **GitHub Remote References** (`github:owner/repo#tag`): Compares against the latest GitHub Release tags; branch or commit references are clearly classified as "tracking branches".
+  - **GitHub Release Asset URLs** (`https://github.com/owner/repo/releases/download/<tag>/<file>.tgz`): Reads the repository straight from the install spec, compares the installed version with the latest stable Release, and renders the changelog; non-GitHub tarballs fall back to the `repository` declared in the installed manifest.
   - **Local Development Installs** (`file:` / `link:`): If the project points to an upstream GitHub repository, it compares versions and labels them as "local ahead", "local behind", or "in sync with upstream".
 - **Granular Status & Filter Chips**: Status filters for `All`, `Updates Available`, `Latest`, and `Needs Attention`, plus a **separate** install-source dropdown (npm / GitHub / local) — a local checkout can trail upstream too, so source is not a status. Sort by status or name.
 - **Compact Rows**: Each row merges name, status and version onto one line, clamps the description to a single line, and moves the install spec and release notes into the expander — noticeably more plugins per screen (since v0.7.0).
@@ -173,7 +174,7 @@ dsh-update-checker/
 
 ## 🧪 Automated Testing
 
-The codebase includes 11 test suites with **362 passed assertions**:
+The codebase includes 11 test suites with **381 passed assertions**:
 
 ```bash
 # Run the complete offline test suite
@@ -183,21 +184,26 @@ npm test
 npm run test:e2e
 ```
 
-- `test/checker.test.mjs`: 69 assertions for exact version comparison, spec/range mapping, and status transitions.
+- `test/checker.test.mjs`: 73 assertions for exact version comparison, spec/range mapping, and status transitions.
 - `test/http.test.mjs`: 28 tests verifying TTL caching, single-flight coalescing, ETag revalidation, cache bounds, error-body release, and circuit breaking.
 - `test/host.test.mjs`: 30 tests over real sockets for the loopback fence and the `node:http` → fetch bridge (oversized bodies, disconnects, error containment).
-- `test/integration.test.mjs`: 33 tests simulating complete check pipelines under scripted network conditions (`#semver:` ranges, no mirror fallback on 404, CDN fallback when both registries fail).
+- `test/integration.test.mjs`: 37 tests simulating complete check pipelines under scripted network conditions (`#semver:` ranges, GitHub Release asset URLs and repository-metadata fallback, no mirror fallback on 404, CDN fallback when both registries fail).
 - `test/md.test.mjs`: 23 tests validating Markdown parser accuracy and sanitization.
 - `test/render-harness.mjs`: Headless React rendering smoke tests for settings and popup views.
 - `test/lifecycle.test.mjs`: Real Cordis 4 lifecycle tests validating clean disposal and route teardown.
 - `test/reminder.test.mjs`: 77 assertions covering reminder state logic, ignore semantics, fingerprint collisions, and atomic persistence.
 - `test/reminder-panel.test.mjs`: 19 source guards locking the force-refresh path, timers/watchdog and status-line copy.
-- `test/batch-update.test.mjs`: 43 assertions covering the batch list, updatable predicate and the "new conversation, fill but do not send" handoff.
+- `test/batch-update.test.mjs`: 54 assertions covering the batch list, updatable predicate and the "new conversation, fill but do not send" handoff.
 - `test/reminder-scheduler.test.mjs`: 35 assertions testing scheduler interval rescheduling, the forced-refresh floor, and RPC fallbacks.
 
 ---
 
 ## 📝 Changelog
+
+### Unreleased (update tracking for GitHub Release tarball installs, 2026-12-31)
+- **Plugins installed straight from GitHub Release assets no longer show "cannot compare"**: `parseSpec()` now recognizes `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>.tgz` (including `www.`, query/fragment and `latest/download`), classifies it as a GitHub source, and reuses the existing GitHub Releases comparison and changelog. The baseline is the installed manifest's `version`, not the tag in the URL path.
+- **Non-GitHub tarballs fall back to the repository declared in the installed manifest**: for `tarball` sources `checkOne()` reads the installed package's `repository` field (`package.json`, when it points at a GitHub repository) and runs the same Release check while keeping the row's source as `tarball`; without repository metadata it still returns `unknown`.
+- **Tests**: `checker.test.mjs` 69→73 and `integration.test.mjs` 33→37, covering Release asset URLs (including query/www), mirror tarball + `repository` fallback, and metadata-less tarballs staying `unknown`.
 
 ### v0.7.3 (2026-10-30)
 - **"Update all" now really opens a new conversation on 0.2.1-rc.3 hosts**: rc.3 `startSession` accepts draft options (`{ prompt }`, handed to `conversation.input.requestDraftInitialization` once the conversation mounts). The plugin used to call `startSession()` and then wait for the main binding to switch to a *different* session before filling the draft — but "new session" may **reuse an existing blank conversation**, so the binding never changes, the wait never resolves, and ten seconds later the prompt landed in the clipboard while the panel had already closed. The plugin now uses the host draft API: one call opens the conversation, prefills it, and never sends. Failures are reported through the host's own notice channel.

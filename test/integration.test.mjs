@@ -95,6 +95,20 @@ const routes = new Map([
     { tag_name: 'v2.0.0', name: 'v2.0.0', published_at: '2026-10-10T00:00:00Z', body: 'major', html_url: '', prerelease: false },
     { tag_name: 'v1.4.0', name: 'v1.4.0', published_at: '2026-09-10T00:00:00Z', body: 'minor', html_url: '', prerelease: false },
   ])],
+  // gh-release: installed from a GitHub Release asset tarball URL; newest release is ahead
+  ['https://api.github.com/repos/me/releasepkg/releases?per_page=100', () => jsonResponse([
+    { tag_name: 'v1.2.0', name: 'v1.2.0', published_at: '2026-10-10T00:00:00Z', body: 'two', html_url: '', prerelease: false },
+    { tag_name: 'v1.0.0', name: 'v1.0.0', published_at: '2026-06-10T00:00:00Z', body: 'one', html_url: '', prerelease: false },
+  ])],
+  // gh-release-current: release tarball URL with a query string, already current
+  ['https://api.github.com/repos/me/releasecurrent/releases?per_page=100', () => jsonResponse([
+    { tag_name: 'v2.0.0', name: 'v2.0.0', published_at: '2026-09-20T00:00:00Z', body: '', html_url: '', prerelease: false },
+  ])],
+  // tarball-meta: non-GitHub tarball whose installed manifest names a GitHub repository
+  ['https://api.github.com/repos/me/metarepo/releases?per_page=100', () => jsonResponse([
+    { tag_name: 'v1.5.0', name: 'v1.5.0', published_at: '2026-09-10T00:00:00Z', body: 'meta', html_url: '', prerelease: false },
+    { tag_name: 'v1.0.0', name: 'v1.0.0', published_at: '2026-01-10T00:00:00Z', body: '', html_url: '', prerelease: false },
+  ])],
   // fallback-pkg: dist-tags 404 on the primary registry → packument still works
   ['https://registry.npmjs.org/-/package/fallback-pkg/dist-tags', () => jsonResponse({ error: 'not found' }, { status: 404 })],
   ['https://registry.npmmirror.com/-/package/fallback-pkg/dist-tags', () => jsonResponse({ error: 'not found' }, { status: 404 })],
@@ -150,6 +164,10 @@ await stub('gh-noref-current', { name: 'gh-noref-current', version: '2.0.0', des
 await stub('gh-unordered', { name: 'gh-unordered', version: 'dev', description: 'github no ref unorderable' });
 await stub('gh-semver', { name: 'gh-semver', version: '1.2.0', description: 'semver range install' });
 await stub('gh-nomatch', { name: 'gh-nomatch', version: '1.2.0', description: 'semver range install with no matching tag' });
+await stub('gh-release-pkg', { name: 'gh-release-pkg', version: '1.0.0', description: 'github release tarball URL' });
+await stub('gh-release-current', { name: 'gh-release-current', version: '2.0.0', description: 'github release tarball URL current' });
+await stub('tarball-meta', { name: 'tarball-meta', version: '1.0.0', description: 'mirror tarball with repository metadata', repository: { url: 'git+https://github.com/me/metarepo.git' } });
+await stub('tarball-unknown', { name: 'tarball-unknown', version: '1.0.0', description: 'opaque tarball' });
 await stub('fallback-pkg', { name: 'fallback-pkg', version: '0.1.0', description: 'dist-tags dead' });
 await stub('dead-pkg', { name: 'dead-pkg', version: '0.0.1', description: 'all 500' });
 await stub('cdn-only-pkg', { name: 'cdn-only-pkg', version: '2.0.0', description: 'registries unreachable' });
@@ -172,6 +190,10 @@ await writeFile(path.join(profileDir, 'package.json'), JSON.stringify({
     'gh-unordered': 'github:me/ghdev',
     'gh-semver': 'github:me/ghsemver#semver:^1.0.0',
     'gh-nomatch': 'github:me/ghnomatch#semver:^9.0.0',
+    'gh-release-pkg': 'https://github.com/me/releasepkg/releases/download/v1.0.0/gh-release-pkg-1.0.0.tgz',
+    'gh-release-current': 'https://github.com/me/releasecurrent/releases/download/v2.0.0/gh-release-current-2.0.0.tgz?download=1',
+    'tarball-meta': 'https://mirror.example/dsh/tarball-meta-1.0.0.tgz',
+    'tarball-unknown': 'https://mirror.example/dsh/tarball-unknown-1.0.0.tgz',
     'fallback-pkg': '0.1.0',
     'dead-pkg': '0.0.1',
     'cdn-only-pkg': '2.0.0',
@@ -192,7 +214,7 @@ else process.env.GITHUB_TOKEN = savedToken;
 
 const byName = Object.fromEntries(result.rows.map((row) => [row.name, row]));
 
-check('skip @deepseek-ai/* deps', result.rows.length === 17, `rows=${result.rows.map((r) => r.name).join(',')}`);
+check('skip @deepseek-ai/* deps', result.rows.length === 21, `rows=${result.rows.map((r) => r.name).join(',')}`);
 check('current-pkg → latest via dist-tags fast path', byName['current-pkg']?.status === 'latest' && byName['current-pkg'].latest === '1.0.0');
 check('fast path fetched no packument for current-pkg', !hits.has('https://registry.npmjs.org/current-pkg'), [...hits.keys()].join(' '));
 check('outdated-pkg → update', byName['outdated-pkg']?.status === 'update' && byName['outdated-pkg'].latest === '1.1.0');
@@ -209,6 +231,10 @@ check('gh-noref-current (no ref, installed == newest tag) → latest', byName['g
 check('gh-unordered (non-semver installed) → branch, not update', byName['gh-unordered']?.status === 'branch' && byName['gh-unordered'].releases?.length === 1);
 check('gh-semver (#semver:^1.0.0) caps the target below the 2.0.0 major', byName['gh-semver']?.status === 'update' && byName['gh-semver'].latest === 'v1.4.0' && byName['gh-semver'].releases?.map((r) => r.tag).join(',') === 'v1.4.0', JSON.stringify({ status: byName['gh-semver']?.status, latest: byName['gh-semver']?.latest, releases: byName['gh-semver']?.releases?.map((r) => r.tag) }));
 check('gh-nomatch (range with no matching tag) → unknown, not newest major', byName['gh-nomatch']?.status === 'unknown', JSON.stringify({ status: byName['gh-nomatch']?.status, latest: byName['gh-nomatch']?.latest }));
+check('gh-release-pkg (GitHub release tarball URL) → update', byName['gh-release-pkg']?.status === 'update' && byName['gh-release-pkg'].latest === 'v1.2.0' && byName['gh-release-pkg'].kind === 'github' && byName['gh-release-pkg'].repoUrl === 'https://github.com/me/releasepkg' && byName['gh-release-pkg'].releases?.map((r) => r.tag).join(',') === 'v1.2.0', JSON.stringify({ status: byName['gh-release-pkg']?.status, latest: byName['gh-release-pkg']?.latest, kind: byName['gh-release-pkg']?.kind, releases: byName['gh-release-pkg']?.releases?.map((r) => r.tag) }));
+check('gh-release-current (release tarball URL already current) → latest', byName['gh-release-current']?.status === 'latest' && byName['gh-release-current'].latest === 'v2.0.0', JSON.stringify({ status: byName['gh-release-current']?.status, latest: byName['gh-release-current']?.latest }));
+check('tarball-meta (mirror tarball + manifest repository) → update, source stays tarball', byName['tarball-meta']?.status === 'update' && byName['tarball-meta'].latest === 'v1.5.0' && byName['tarball-meta'].kind === 'tarball' && byName['tarball-meta'].repoUrl === 'https://github.com/me/metarepo' && byName['tarball-meta'].releases?.map((r) => r.tag).join(',') === 'v1.5.0', JSON.stringify({ status: byName['tarball-meta']?.status, latest: byName['tarball-meta']?.latest, kind: byName['tarball-meta']?.kind, repoUrl: byName['tarball-meta']?.repoUrl }));
+check('tarball-unknown (no repository info) stays unknown tarball', byName['tarball-unknown']?.status === 'unknown' && byName['tarball-unknown'].kind === 'tarball' && !byName['tarball-unknown'].repoUrl, JSON.stringify({ status: byName['tarball-unknown']?.status, kind: byName['tarball-unknown']?.kind }));
 check('GITHUB_TOKEN forwarded as bearer header', seenAuth.length > 0 && seenAuth.every((value) => value === 'Bearer test-token-123'), seenAuth.join('|'));
 check('fallback-pkg survives dist-tags 404 via packument', byName['fallback-pkg']?.status === 'update' && byName['fallback-pkg'].latest === '0.2.0');
 check('dead-pkg → error row, scan survives', byName['dead-pkg']?.status === 'error' && typeof byName['dead-pkg'].error === 'string');
@@ -218,7 +244,7 @@ check('a registry 404 never reaches the CDN fallback', !hits.has('https://unpkg.
 
 const statuses = result.rows.map((row) => row.status);
 check('sort: update rows before local-behind before error', statuses.indexOf('update') === 0 && statuses.lastIndexOf('update') < statuses.indexOf('local-behind') && statuses.indexOf('local-behind') < statuses.indexOf('error'), statuses.join(','));
-check('counts summarize statuses', result.counts.update === 8 && result.counts['local-behind'] === 2 && result.counts.error === 1 && result.counts.latest === 2 && result.counts['local-ahead'] === 1 && result.counts['local-latest'] === 1 && result.counts.branch === 1 && result.counts.unknown === 1, JSON.stringify(result.counts));
+check('counts summarize statuses', result.counts.update === 10 && result.counts['local-behind'] === 2 && result.counts.error === 1 && result.counts.latest === 3 && result.counts['local-ahead'] === 1 && result.counts['local-latest'] === 1 && result.counts.branch === 1 && result.counts.unknown === 2, JSON.stringify(result.counts));
 check('stats attached with request counts', typeof result.stats.requests === 'number' && result.stats.requests > 0, JSON.stringify(result.stats));
 
 const firstRunRequests = result.stats.requests;
@@ -237,6 +263,9 @@ const successUrls = [
   'https://api.github.com/repos/me/ghbranch/releases?per_page=100',
   'https://api.github.com/repos/me/ghsemver/releases?per_page=100',
   'https://api.github.com/repos/me/ghnomatch/releases?per_page=100',
+  'https://api.github.com/repos/me/releasepkg/releases?per_page=100',
+  'https://api.github.com/repos/me/releasecurrent/releases?per_page=100',
+  'https://api.github.com/repos/me/metarepo/releases?per_page=100',
   'https://registry.npmjs.org/fallback-pkg',
 ];
 const result2 = await runCheck(profileDir, null, http);
