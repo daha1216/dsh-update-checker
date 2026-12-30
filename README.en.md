@@ -51,7 +51,7 @@ As the DeepSeek Harness (DSH) plugin ecosystem expands, third-party extensions�
 
 ### 2. 🔔 Background Scheduler & Non-Intrusive Sidebar Alerts
 - **Configurable Polling Intervals**: Set your preferred background check frequency in Settings (every 30 mins / 1 hour / 2 hours / 6 hours, or custom minutes).
-- **Subtle Sidebar Badge**: When updates are available, a clean counter badge appears in the bottom-left sidebar (e.g., `↑ Plugin Updates 2`), preserving your coding flow without disruptive popups.
+- **Subtle Sidebar Badge**: When updates are available, a clean counter badge appears. On DSH 0.4+ the entry lives in the global panel list at the top of the sidebar (beside Plugins, Schedules, bots, review and friends; it can be unpinned into More), and opens a full Plugin Updates panel; older hosts keep the bottom-left sidebar button and popup. No disruptive popups over the current conversation.
 - **Rich Popup Controls**:
   - **Clear Version Diffs**: Shows exact version transitions (`Installed → Latest`).
   - **Ignore This Release**: Temporarily dismisses the reminder until a newer version is released or a manual check is run.
@@ -198,6 +198,11 @@ npm run test:e2e
 ---
 
 ## 📝 Changelog
+
+### Unreleased (sidebar entry moved to the global panel list, 2026-12-31)
+- **DSH 0.4+ no longer squeezes the update entry into the sidebar footer**: register a "Plugin updates" entry in `sidebar.panellist` and show the pending count through `sidebar.panellist.trailing`; clicking opens the full update manager in the `main` panel. The entry is owned by the host's global panel list, so it can be unpinned into More or collapse with the sidebar instead of competing for the footer row.
+- **Backward compatible with older hosts**: the new panel is enabled only when the host declares `sidebar.panellist` (the footer entry is skipped then); hosts without that slot keep the original `sidebar.footer.action` button and popup.
+- **Tests**: the render harness now covers both the global panel (`main` + icon + `sidebar.panellist.trailing` count) and the legacy footer fallback; existing reminder-panel source guards keep passing.
 
 ### v0.7.3 (2026-10-30)
 - **"Update all" now really opens a new conversation on 0.2.1-rc.3 hosts**: rc.3 `startSession` accepts draft options (`{ prompt }`, handed to `conversation.input.requestDraftInitialization` once the conversation mounts). The plugin used to call `startSession()` and then wait for the main binding to switch to a *different* session before filling the draft — but "new session" may **reuse an existing blank conversation**, so the binding never changes, the wait never resolves, and ten seconds later the prompt landed in the clipboard while the panel had already closed. The plugin now uses the host draft API: one call opens the conversation, prefills it, and never sends. Failures are reported through the host's own notice channel.

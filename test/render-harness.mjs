@@ -32,57 +32,84 @@ const React = {
   useRef: (initial) => ({ current: initial }),
 };
 
-// DOM stubs for apply()
-const styleEl = { el: null, removed: false };
-const documentStub = {
-  getElementById: () => null,
-  createElement: () => ({ id: '', textContent: '', style: {}, remove() { styleEl.removed = true; } }),
-  head: { appendChild: (el) => { styleEl.el = el; styleEl.removed = false; } },
-  addEventListener: () => {},
-  removeEventListener: () => {},
-};
-
-const registrations = new Map();
-const disposers = [];
-const ctx = {
-  locale: { bind: () => () => undefined, register: () => () => {} },
-  // Faithful cordis ctx.effect: run fn now; a returned function becomes the dispose hook.
-  effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d); return d; },
-  connection: { rpc: { call: async () => ({ ok: true, value: { at: new Date().toISOString(), rows: [] } }) } },
-  slots: {
-    register: (meta, comp) => { registrations.set(meta.name, { meta, comp }); return {}; },
-    inject: (slot, callback) => { callback(); },
-  },
-};
-
-let moduleExports = null;
-const loader = { load: (reg) => { moduleExports = reg.factory((spec) => { if (spec === 'react') return React; throw new Error('unexpected require ' + spec); }); } };
-globalThis.window = { __ModuleLoader__: loader };
-globalThis.document = documentStub;
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN' }, configurable: true });
 
-new Function(src)();
+function loadClient({ legacyPanelList = false } = {}) {
+  const styleEl = { el: null, removed: false };
+  const documentStub = {
+    getElementById: () => null,
+    createElement: () => ({ id: '', textContent: '', style: {}, remove() { styleEl.removed = true; } }),
+    head: { appendChild: (el) => { styleEl.el = el; styleEl.removed = false; } },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const registrations = new Map();
+  const disposers = [];
+  const selectedPanels = [];
+  const ctx = {
+    locale: { bind: () => () => undefined, register: () => () => {} },
+    // Faithful cordis ctx.effect: run fn now; a returned function becomes the dispose hook.
+    effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d); return d; },
+    connection: { rpc: { call: async () => ({ ok: true, value: { at: new Date().toISOString(), rows: [] } }) } },
+    get: (name) => (name === 'layout' ? { selectPanel: (id) => selectedPanels.push(id) } : undefined),
+    slots: {
+      register: (meta, comp) => {
+        registrations.set(meta.name, { meta, comp });
+        return () => { if (registrations.get(meta.name)?.comp === comp) registrations.delete(meta.name); };
+      },
+      inject: (slot, callback) => {
+        // Hosts before the global panel list never declare sidebar.panellist.
+        if (legacyPanelList && slot === 'sidebar.panellist') return () => {};
+        const cleanup = callback();
+        if (typeof cleanup === 'function') disposers.push(cleanup);
+        return () => {};
+      },
+    },
+  };
+  let moduleExports = null;
+  const loader = { load: (reg) => { moduleExports = reg.factory((spec) => { if (spec === 'react') return React; throw new Error('unexpected require ' + spec); }); } };
+  globalThis.window = { __ModuleLoader__: loader };
+  globalThis.document = documentStub;
+  new Function(src)();
+  if (!moduleExports) throw new Error('module did not execute');
+  moduleExports.apply(ctx);
+  return { styleEl, registrations, disposers, selectedPanels, moduleExports, ctx };
+}
 
-if (!moduleExports) throw new Error('module did not execute');
-moduleExports.apply(ctx);
-
+const modern = loadClient();
+const registrations = modern.registrations;
 const settings = registrations.get('settings.section');
-const footer = registrations.get('sidebar.footer.action');
 if (!settings) throw new Error('no settings.section registration captured');
-if (!footer) throw new Error('no sidebar.footer.action registration captured');
-if (footer.meta.id !== 'update-reminder') throw new Error('footer registration id mismatch: ' + footer.meta.id);
 
 // Style lifecycle assertions (regression: style must stay mounted during runtime, removed only on dispose)
+const styleEl = modern.styleEl;
 if (!styleEl.el) throw new Error('style element was never appended to head');
 if (styleEl.removed) throw new Error('style element was removed immediately after apply — ctx.effect cleanup must return () => element.remove(), not run it');
 if (styleEl.el.id !== 'dsh-update-checker-style') throw new Error('style element id mismatch: ' + styleEl.el.id);
 if (!styleEl.el.textContent.includes('.dsh-uc-page')) throw new Error('style textContent missing page rules');
-for (const required of ['.dsh-uc-reminder-btn', '.dsh-uc-reminder-panel', '.dsh-uc-row-update', '.dsh-uc-settings-card']) {
+for (const required of ['.dsh-uc-reminder-btn', '.dsh-uc-reminder-panel', '.dsh-uc-row-update', '.dsh-uc-settings-card', '.dsh-uc-main', '.dsh-uc-panel-count']) {
   if (!styleEl.el.textContent.includes(required)) throw new Error('style textContent missing ' + required);
 }
-for (const d of disposers) d();
-if (!styleEl.removed) throw new Error('disposers did not remove the style element');
-console.log('registered:', JSON.stringify([...registrations.values()].map((r) => ({ name: r.meta.name, id: r.meta.id, order: r.meta.order }))));
+console.log('registered:', JSON.stringify([...registrations.values()].map((r) => ({ name: r.meta.name, id: r.meta.id, key: r.meta.key, order: r.meta.order }))));
+
+// --- DSH 0.4+ global panel entry -------------------------------------------
+const mainPanel = registrations.get('main');
+const panelIcon = registrations.get('sidebar.panellist');
+const panelCount = registrations.get('sidebar.panellist.trailing');
+if (registrations.has('sidebar.footer.action')) throw new Error('modern host must not also register the legacy footer entry');
+if (!mainPanel || !panelIcon || !panelCount) throw new Error('panel list entry (main + icon + count) is incomplete');
+if (panelIcon.meta.id !== 'dsh-update-checker' || mainPanel.meta.key !== panelIcon.meta.id) throw new Error('main key must match the panel list id');
+if (panelCount.meta.id !== panelIcon.meta.id) throw new Error('trailing count must share the panel id');
+if (typeof panelIcon.meta.label === 'function' && panelIcon.meta.label() !== '插件更新') throw new Error('panel label mismatch: ' + panelIcon.meta.label());
+const iconNode = panelIcon.comp({ size: 16, active: false });
+const iconEl = typeof iconNode?.type === 'function' ? iconNode.type(iconNode.props) : iconNode;
+if (iconEl?.props?.width !== 16) throw new Error('panel icon must honor the host size');
+const mainInject = mainPanel.meta.inject();
+for (const key of ['askAi', 'rpcCall', 't', 'sendAi', 'close']) {
+  if (typeof mainInject[key] !== 'function') throw new Error(`main panel inject missing ${key}`);
+}
+mainInject.close();
+if (modern.selectedPanels.length !== 1 || modern.selectedPanels[0] !== null) throw new Error('closing the update panel must return to the conversation');
 
 // text extractor
 function toText(node, out = []) {
@@ -136,13 +163,6 @@ if (listIndex < 0) throw new Error('plugin list missing from page');
 if (reminderIndex > listIndex) throw new Error('reminder settings must render before the plugin list');
 console.log('reminder before list:', reminderIndex, '<', listIndex);
 
-// --- Footer reminder entry -------------------------------------------------
-const footerInject = footer.meta.inject();
-console.log('footer inject keys:', Object.keys(footerInject).sort().join(','));
-for (const key of ['askAi', 'rpcCall', 't']) {
-  if (typeof footerInject[key] !== 'function') throw new Error(`footer inject missing ${key}`);
-}
-const Reminder = footer.comp;
 const pendingPayload = {
   config: { enabled: true, intervalMinutes: 60 },
   visible: true,
@@ -152,6 +172,41 @@ const pendingPayload = {
   lastError: null,
   running: false,
 };
+
+// The main panel page wraps the same update manager in a scroll container.
+const mainView = seedStates(PAGE_SEED(), () => {
+  const node = mainPanel.comp({ ...mainInject, rpcCall: rpc, t, askAi: pageInject.askAi, sendAi: pageInject.sendAi });
+  return { node, text: toText(node).join(' | ') };
+});
+if (mainView.node.props?.className !== 'dsh-uc-main') throw new Error('main panel must use the scrollable page wrapper');
+if (!mainView.text.includes('插件更新') || !mainView.text.includes('dsh-update-checker')) throw new Error('main panel did not render the update manager');
+
+// Trailing count: only while pending updates are visible, in both sidebar widths.
+const countInject = panelCount.meta.inject();
+for (const key of ['rpcCall', 't']) {
+  if (typeof countInject[key] !== 'function') throw new Error(`count inject missing ${key}`);
+}
+const renderCount = (state, wide = true) => seedStates([state],
+  () => toText(createElement(panelCount.comp, { wide, active: false, ...countInject })).join('')).trim();
+if (renderCount(null) !== '') throw new Error('panel count must render nothing before reminder.state resolves');
+if (renderCount(pendingPayload) !== '1') throw new Error('panel count must show the pending update count');
+if (renderCount({ ...pendingPayload, visible: false }) !== '') throw new Error('panel count must hide when the reminder is not visible');
+if (renderCount(pendingPayload, false) !== '1') throw new Error('rail count must stay visible');
+
+// --- Legacy footer entry (hosts without the global panel list) -------------
+const legacy = loadClient({ legacyPanelList: true });
+for (const name of ['main', 'sidebar.panellist', 'sidebar.panellist.trailing']) {
+  if (legacy.registrations.has(name)) throw new Error('legacy host must not register ' + name);
+}
+const footer = legacy.registrations.get('sidebar.footer.action');
+if (!footer) throw new Error('no sidebar.footer.action registration captured on legacy host');
+if (footer.meta.id !== 'update-reminder') throw new Error('footer registration id mismatch: ' + footer.meta.id);
+const footerInject = footer.meta.inject();
+console.log('footer inject keys:', Object.keys(footerInject).sort().join(','));
+for (const key of ['askAi', 'rpcCall', 't']) {
+  if (typeof footerInject[key] !== 'function') throw new Error(`footer inject missing ${key}`);
+}
+const Reminder = footer.comp;
 
 // No reminder state yet: the entry renders nothing, so the footer stays clean
 // for users who never turn the feature on.
@@ -178,6 +233,8 @@ for (const expected of ['dsh-pocket', '2.10.7', '2.10.8', '忽略本次提醒', 
 const rail = seedStates([pendingPayload, false, null, false],
   () => toText(createElement(Reminder, { wide: false, ...footerInject })).join('')).trim();
 if (rail !== '') throw new Error('rail entry must stay icon-only, got: ' + JSON.stringify(rail));
+for (const d of legacy.disposers) d();
+if (!legacy.styleEl.removed) throw new Error('legacy disposers did not remove the style element');
 
 // PluginRow action: every actionable row offers the button — an npm update and
 // a local checkout that trails upstream alike, since both are listed under
@@ -190,7 +247,7 @@ if (!rowSource.includes("t('updateAction')")) throw new Error('PluginRow update 
 console.log('plugin row action: gated on update status, label =', t('updateAction'));
 
 // --- Composer prefill ------------------------------------------------------
-const internals = moduleExports._internals;
+const internals = modern.moduleExports._internals;
 if (typeof internals.fillComposerDraft !== 'function') throw new Error('fillComposerDraft is not exported for testing');
 let drafted = null;
 const fakeCtx = {
@@ -260,3 +317,5 @@ if (!hrefs.includes('https://github.com/a/b/releases/v1.0.1')) throw new Error('
 if (!evilFlat.includes('点我')) throw new Error('javascript: link text should survive as plain text');
 if (!evilFlat.includes('正常')) throw new Error('https link label missing from rendered text');
 console.log('link whitelist:', hrefs.length, 'anchor hrefs, all http(s)');
+for (const d of modern.disposers) d();
+if (!modern.styleEl.removed) throw new Error('modern disposers did not remove the style element');
